@@ -214,16 +214,17 @@
             const cheatHtml = (s.tab_leaves > 0) ? `<span class="cheat-warn">⚠️ Уходил со вкладки: ${s.tab_leaves} раз(а)</span>` : '';
 
             const ansHtml = (s.answers || []).map((a, idx) => {
-                const imgPart = a.image ? `<img src="${a.image}" class="thumb" onclick="window.open(this.src)">` : '';
-                return `
-                    <div class="ans-item">
-                        <b>${idx + 1}. ${a.title}:</b> ${a.answer} ${imgPart}
-                        <div style="margin-top:4px;">
-                            Балл: <input type="number" id="sc-${s.fbKey}-${idx}" value="${a.score}" min="0" max="${a.max_score || 10}" style="width:55px; padding:4px;"> / ${a.max_score || 10}
-                            <button class="btn-green" style="padding:4px 8px;" onclick="saveAnswerScore('${s.fbKey}', ${idx})">OK</button>
-                        </div>
-                    </div>`;
-            }).join('');
+             const imgPart = a.image ? `<img src="${a.image}" class="thumb" onclick="window.open(this.src)">` : '';
+             const scoreBlock = (a.type === 'ai_photo')
+                 ? `Балл: <input type="number" id="sc-${s.fbKey}-${idx}" value="${a.score}" min="0" max="${a.max_score || 10}" style="width:55px; padding:4px;"> / ${a.max_score || 10} <button class="btn-green" style="padding:4px 8px;" onclick="saveAnswerScore('${s.fbKey}', ${idx})">OK</button>`
+                 : `<b style="color:#27ae60;">Авто-оценка: ${a.score} / ${a.max_score || 5} б.</b>`;
+             return `
+                 <div class="ans-item">
+                     <b>${idx + 1}. ${a.title}:</b> ${a.answer} ${imgPart}
+                     <div style="margin-top:4px;">${scoreBlock}</div>
+                 </div>`;
+         }).join('');
+
 
             tr.innerHTML = `
                 <td>${i + 1}</td>
