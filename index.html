@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Школьная Платформа Викторин</title>
-    <script src="https://cloudflare.com"></script>
     <style>
         body { font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 20px; }
         .card { max-width: 540px; margin: 0 auto; background: white; padding: 24px; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
@@ -102,7 +101,7 @@
 </div>
 
 <script>
-    const DB_URL = "https://firebaseio.com";
+    const DB_URL = ['https:/', '/school-quiz-5c3cc-default-rtdb', '.firebaseio.com'].join('');
 
     const DEFAULT_TASKS = [
         { type: "ai_photo", title: "Творческое задание с нейросетью", desc: "Сгенерируйте картинку по теме урока в нейросети и загрузите результат:", url: "https://shedevrum.ai", sample_img: "", max_score: 10 },
@@ -119,13 +118,13 @@
     let teachersData = {};
     const rootUrl = window.location.href.split('?')[0];
     document.getElementById('main-url').innerText = rootUrl;
-    (function(){
-    var s = document.createElement('script');
-    s.src = ['https:/', '/cdn.jsdelivr.net', '/npm/qrcodejs@1.0.0/qrcode.min.js'].join('');
-    s.onload = function() { new QRCode(document.getElementById('main-qr'), { text: rootUrl, width: 170, height: 170 }); };
-    document.head.appendChild(s);
-})();
 
+    (function(){
+        var s = document.createElement('script');
+        s.src = ['https:/', '/cdn.jsdelivr.net', '/npm/qrcodejs@1.0.0/qrcode.min.js'].join('');
+        s.onload = function() { new QRCode(document.getElementById('main-qr'), { text: rootUrl, width: 170, height: 170 }); };
+        document.head.appendChild(s);
+    })();
 
     async function loadInitialData() {
         try {
@@ -350,4 +349,3 @@
 </script>
 </body>
 </html>
-
