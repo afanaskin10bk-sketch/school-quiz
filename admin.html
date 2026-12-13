@@ -1,5 +1,5 @@
 <script>
-    const DB_URL = "https://firebaseio.com";
+    const DB_URL = ['https:/', '/school-quiz-5c3cc-default-rtdb', '.firebaseio.com'].join('');
     const currentSubject = localStorage.getItem('teacher_subject');
     const currentTeacher = localStorage.getItem('teacher_name');
     if (!currentSubject) window.location.href = "index.html";
