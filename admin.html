@@ -1,0 +1,303 @@
+    function updateDateFilter() {
+        const dateSel = document.getElementById('f-date');
+        const prevVal = dateSel.value;
+        const dates = [...new Set(allStudents.map(s => s.submitted_at.split(' ')[0]))];
+        dateSel.innerHTML = '<option value="">📅 Все даты</option>';
+        dates.forEach(d => dateSel.innerHTML += `<option value="${d}">${d}</option>`);
+        if (dates.includes(prevVal)) dateSel.value = prevVal;
+    }
+
+    function renderTable() {
+        const fDate = document.getElementById('f-date').value;
+        const fGrade = document.getElementById('f-grade').value;
+        const fLetter = document.getElementById('f-letter').value;
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = '';
+
+        const filtered = allStudents.filter(s =>
+            (!fDate || s.submitted_at.startsWith(fDate)) &&
+            (!fGrade || String(s.grade) === fGrade) &&
+            (!fLetter || s.letter === fLetter)
+        );
+
+        filtered.forEach((s, i) => {
+            const tr = document.createElement('tr');
+            if (s.id === winnerId) tr.className = 'winner-row';
+
+            const ansHtml = (s.answers || []).map((a, idx) => {
+                const imgPart = a.image ? `<img src="${a.image}" class="thumb" onclick="window.open(this.src)">` : '';
+                return `
+                    <div class="ans-item">
+                        <b>${idx + 1}. ${a.title}:</b> ${a.answer}
+                        ${imgPart}
+                        <div style="margin-top:4px;">
+                            Балл: <input type="number" id="sc-${s.id}-${idx}" value="${a.score}" min="0" max="${a.max_score || 10}" style="width:55px; padding:4px;"> / ${a.max_score || 10}
+                            <button class="btn-green" style="padding:4px 8px;" onclick="saveAnswerScore(${s.id}, ${idx})">OK</button>
+                        </div>
+                    </div>`;
+            }).join('');
+
+            tr.innerHTML = `
+                <td>${i + 1}</td>
+                <td><b>${s.grade}${s.letter}</b></td>
+                <td style="text-align:left;">${s.full_name}</td>
+                <td>${s.submitted_at}</td>
+                <td class="ans-cell">${ansHtml}</td>
+                <td style="font-size:17px;"><b>${s.total}</b></td>
+                <td><button class="btn-red" onclick="deleteOne(${s.id}, '${s.full_name}')">✖</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function saveAnswerScore(studentId, ansIdx) {
+        const val = parseInt(document.getElementById(`sc-${studentId}-${ansIdx}`).value) || 0;
+        const db = getDB();
+        const st = db.results.find(r => r.id === studentId);
+        if (st && st.answers[ansIdx]) st.answers[ansIdx].score = val;
+        saveDB(db);
+        loadStudents();
+    }
+
+    function findWinner() {
+        const fDate = document.getElementById('f-date').value;
+        const fGrade = document.getElementById('f-grade').value;
+        const fLetter = document.getElementById('f-letter').value;
+        const filtered = allStudents.filter(s =>
+            (!fDate || s.submitted_at.startsWith(fDate)) &&
+            (!fGrade || String(s.grade) === fGrade) &&
+            (!fLetter || s.letter === fLetter)
+        );
+        if (!filtered.length) return alert("Нет участников по выбранному фильтру!");
+        let best = filtered[0];
+        filtered.forEach(s => { if (s.total > best.total) best = s; });
+        winnerId = best.id;
+        const b = document.getElementById('winner-banner');
+        b.style.display = 'block';
+        b.innerHTML = `🏆 Победитель: <b>${best.full_name} (${best.grade}${best.letter})</b> — ${best.total} баллов!`;
+        renderTable();
+    }
+
+    function deleteOne(id, name) {
+        if (!confirm(`Удалить запись ученика «${name}»?`)) return;
+        const db = getDB();
+        db.results = db.results.filter(r => r.id !== id);
+        saveDB(db);
+        loadStudents();
+    }
+
+    function clearAllResults() {
+        const fDate = document.getElementById('f-date').value;
+        if (!confirm(fDate ? `Очистить данные за ${fDate}?` : `Очистить весь журнал по предмету «${currentSubject}»?`)) return;
+        if (!confirm("Подтвердите ещё раз: восстановить ответы будет невозможно.")) return;
+        const db = getDB();
+        db.results = db.results.filter(r => r.subject !== currentSubject || (fDate && !r.submitted_at.startsWith(fDate)));
+        saveDB(db);
+        winnerId = null;
+        document.getElementById('winner-banner').style.display = 'none';
+        loadStudents();
+    }
+
+    // --- КОНСТРУКТОР ЗАДАНИЙ ---
+    function initEditor() {
+        const db = getDB();
+        const subj = db.teachers[currentSubject];
+        document.getElementById('ed-mode').value = subj.mode || "all";
+        renderGradePills();
+        updateEditorView();
+    }
+
+    function renderGradePills() {
+        const wrap = document.getElementById('grade-pills');
+        wrap.innerHTML = '<b>Выберите класс:</b> ';
+        ["5","6","7","8","9","10","11"].forEach(g => {
+            const btn = document.createElement('span');
+            btn.className = 'grade-pill' + (g === selectedGrade ? ' active' : '');
+            btn.innerText = g + ' класс';
+            btn.onclick = () => {
+                collectTasksFromDOM();
+                saveCurrentListToDB();
+                selectedGrade = g;
+                renderGradePills();
+                updateEditorView();
+            };
+            wrap.appendChild(btn);
+        });
+    }
+
+    function changeMode() {
+        const db = getDB();
+        db.teachers[currentSubject].mode = document.getElementById('ed-mode').value;
+        saveDB(db);
+        updateEditorView();
+    }
+
+    function updateEditorView() {
+        const db = getDB();
+        const subj = db.teachers[currentSubject];
+        const isPerGrade = (subj.mode === "per_grade");
+        document.getElementById('grade-selector-wrap').classList.toggle('hidden', !isPerGrade);
+        editingTasks = JSON.parse(JSON.stringify(isPerGrade ? (subj.tasks_by_grade[selectedGrade] || []) : (subj.tasks_all || [])));
+        renderTasksEditor();
+    }
+
+    function renderTasksEditor() {
+        const box = document.getElementById('tasks-container');
+        box.innerHTML = '';
+        editingTasks.forEach((t, idx) => {
+            let extraFields = '';
+            if (t.type === "ai_photo") {
+                extraFields = `
+                    <label>Ссылка на нейросеть (Шедеврум, Кандинский и др.):</label>
+                    <input type="text" id="t-url-${idx}" value="${t.url || 'https://shedevrum.ai'}">`;
+            } else if (t.type === "link") {
+                extraFields = `
+                    <label>Ссылка на сайт / видео / тренажёр:</label>
+                    <input type="text" id="t-url-${idx}" value="${t.url || ''}">
+                    <label>Правильный ответ для автопроверки (если пусто — проверит учитель):</label>
+                    <input type="text" id="t-ans-${idx}" value="${t.ans || ''}">`;
+            } else if (t.type === "text") {
+                extraFields = `
+                    <label>Правильный ответ (для автопроверки):</label>
+                    <input type="text" id="t-ans-${idx}" value="${t.ans || ''}">`;
+            } else if (t.type === "choice") {
+                extraFields = `
+                    <label>Варианты ответа (через запятую):</label>
+                    <input type="text" id="t-opts-${idx}" value="${(t.opts || []).join(', ')}">
+                    <label>Номер правильного варианта (начиная с 1):</label>
+                    <input type="number" id="t-ok-${idx}" value="${(parseInt(t.ok) || 0) + 1}" min="1" max="10" style="width:70px;">`;
+            } else if (t.type === "multi") {
+                const subs = t.subitems || [{q: "Подвопрос 1", a: ""}];
+                const subsHtml = subs.map((s, sIdx) => `
+                    <div style="display:flex; gap:8px; margin-bottom:6px;">
+                        <input type="text" id="sub-q-${idx}-${sIdx}" value="${s.q}" placeholder="Вопрос ${sIdx + 1}" style="flex:2;">
+                        <input type="text" id="sub-a-${idx}-${sIdx}" value="${s.a}" placeholder="Ответ" style="flex:1;">
+                    </div>`).join('');
+                extraFields = `
+                    <label>Подвопросы внутри этого задания:</label>
+                    ${subsHtml}
+                    <button type="button" class="btn-blue" style="padding:5px 10px; font-size:13px;" onclick="addSubItem(${idx})">+ Добавить подвопрос</button>`;
+            }
+
+            box.innerHTML += `
+                <div class="task-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <b style="font-size:16px; color:#1a73e8;">Задание №${idx + 1}</b>
+                        <div>
+                            Макс. баллов: <input type="number" id="t-score-${idx}" value="${t.max_score || 5}" min="1" max="100" style="width:60px;">
+                            <button class="btn-red" onclick="removeTask(${idx})">Удалить</button>
+                        </div>
+                    </div>
+                    <label>Тип подачи задания:</label>
+                    <select id="t-type-${idx}" onchange="changeTaskType(${idx})" style="width:100%; margin-bottom:8px;">
+                        <option value="ai_photo" ${t.type === 'ai_photo' ? 'selected' : ''}>🎨 Сгенерировать фото (нейросеть) + загрузить файл</option>
+                        <option value="text" ${t.type === 'text' ? 'selected' : ''}>❓ Простой вопрос — ответ (автопроверка)</option>
+                        <option value="choice" ${t.type === 'choice' ? 'selected' : ''}>🔘 Тест с выбором варианта ответа</option>
+                        <option value="multi" ${t.type === 'multi' ? 'selected' : ''}>🧩 Несколько подвопросов в одном задании</option>
+                        <option value="multi" ${t.type === 'multi' ? 'selected' : ''}>🧩 Несколько подвопросов в одном задании</option>
+                        <option value="link" ${t.type === 'link' ? 'selected' : ''}>🔗 Переход по ссылке на другой сайт + ответ</option>
+                    </select>
+                    <label>Заголовок задания:</label>
+                    <input type="text" id="t-title-${idx}" value="${t.title || ''}">
+                    <label>Текст / условие задания:</label>
+                    <textarea id="t-desc-${idx}" rows="2">${t.desc || ''}</textarea>
+                    ${extraFields}
+                </div>
+            `;
+        });
+    }
+
+    function collectTasksFromDOM() {
+        editingTasks = editingTasks.map((t, idx) => {
+            const type = document.getElementById(`t-type-${idx}`).value;
+            const updated = {
+                type,
+                title: document.getElementById(`t-title-${idx}`).value,
+                desc: document.getElementById(`t-desc-${idx}`).value,
+                max_score: parseInt(document.getElementById(`t-score-${idx}`).value) || 5,
+                sample_img: t.sample_img || ""
+            };
+            if (type === "ai_photo" || type === "link") updated.url = document.getElementById(`t-url-${idx}`)?.value || "";
+            if (type === "text" || type === "link") updated.ans = document.getElementById(`t-ans-${idx}`)?.value || "";
+            if (type === "choice") {
+                updated.opts = (document.getElementById(`t-opts-${idx}`)?.value || "").split(',').map(s => s.trim());
+                updated.ok = (parseInt(document.getElementById(`t-ok-${idx}`)?.value) || 1) - 1;
+            }
+            if (type === "multi") {
+                const subs = t.subitems || [{q: "", a: ""}];
+                updated.subitems = subs.map((_, sIdx) => ({
+                    q: document.getElementById(`sub-q-${idx}-${sIdx}`)?.value || "",
+                    a: document.getElementById(`sub-a-${idx}-${sIdx}`)?.value || ""
+                }));
+            }
+            return updated;
+        });
+    }
+
+    function changeTaskType(idx) {
+        collectTasksFromDOM();
+        if (editingTasks[idx].type === "multi" && !editingTasks[idx].subitems) {
+            editingTasks[idx].subitems = [{q: "Вопрос 1", a: ""}, {q: "Вопрос 2", a: ""}];
+        }
+        renderTasksEditor();
+    }
+
+    function addSubItem(idx) {
+        collectTasksFromDOM();
+        editingTasks[idx].subitems.push({q: "Новый подвопрос", a: ""});
+        renderTasksEditor();
+    }
+
+    function addNewTask() {
+        collectTasksFromDOM();
+        editingTasks.push({
+            type: "text",
+            title: `Задание ${editingTasks.length + 1}`,
+            desc: "Напишите условие задания...",
+            ans: "",
+            max_score: 5
+        });
+        renderTasksEditor();
+    }
+
+    function removeTask(idx) {
+        collectTasksFromDOM();
+        editingTasks.splice(idx, 1);
+        renderTasksEditor();
+    }
+
+    function saveCurrentListToDB() {
+        const db = getDB();
+        const subj = db.teachers[currentSubject];
+        if (subj.mode === "per_grade") subj.tasks_by_grade[selectedGrade] = editingTasks;
+        else subj.tasks_all = editingTasks;
+        saveDB(db);
+    }
+
+    function saveAllEditor() {
+        collectTasksFromDOM();
+        saveCurrentListToDB();
+        alert("✅ Все задания и настройки сохранены!");
+    }
+
+    function copyTasksToTarget() {
+        collectTasksFromDOM();
+        saveCurrentListToDB();
+        const target = document.getElementById('copy-target').value;
+        const db = getDB();
+        const subj = db.teachers[currentSubject];
+        if (target === "ALL") {
+            ["5","6","7","8","9","10","11"].forEach(g => subj.tasks_by_grade[g] = JSON.parse(JSON.stringify(editingTasks)));
+            saveDB(db);
+            alert(`✅ Задания из ${selectedGrade} класса скопированы во ВСЕ классы (5–11)!`);
+        } else {
+            subj.tasks_by_grade[target] = JSON.parse(JSON.stringify(editingTasks));
+            saveDB(db);
+            alert(`✅ Задания из ${selectedGrade} класса скопированы в ${target} класс!`);
+        }
+    }
+
+    loadStudents();
+</script>
+</body>
+</html>

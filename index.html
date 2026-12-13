@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Школьная Платформа Викторин</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 20px; }
+        .card { max-width: 540px; margin: 0 auto; background: white; padding: 24px; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+        h2 { color: #1a73e8; margin-top: 0; }
+        input, select, textarea, button { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; font-size: 16px; font-family: inherit; }
+        button { background: #1a73e8; color: white; border: none; font-weight: bold; cursor: pointer; }
+        button:disabled { background: #95a5a6; cursor: not-allowed; }
+        .btn-teacher { background: #34495e; }
+        .btn-reg { background: #27ae60; }
+        .btn-back { background: #95a5a6; }
+        .btn-ext { background: #8e44ad; text-decoration: none; display: block; text-align: center; padding: 12px; border-radius: 8px; color: white; font-weight: bold; margin: 10px 0; }
+        .quiz-opt { background: #e8f0fe; color: #1a73e8; text-align: left; font-weight: normal; border: 2px solid transparent; }
+        .quiz-opt.selected { border-color: #1a73e8; background: #d2e3fc; font-weight: bold; }
+        .row { display: flex; gap: 10px; }
+        .hidden { display: none; }
+        .badge { background: #e8f0fe; color: #1a73e8; padding: 5px 12px; border-radius: 12px; font-size: 13px; font-weight: bold; display: inline-block; margin-bottom: 10px; }
+        .sample-pic { width: 100%; border-radius: 8px; border: 2px solid #8e44ad; margin: 8px 0; }
+        .sub-box { background: #f8f9fa; border: 1px solid #e0e6ed; padding: 12px; border-radius: 8px; margin: 10px 0; }
+        .qr-box { text-align: center; margin-top: 18px; padding-top: 15px; border-top: 1px solid #eee; }
+        .qr-box img { width: 180px; height: 180px; border: 1px solid #ddd; padding: 8px; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div id="screen-role">
+        <h2>🎓 Школьная Платформа Викторин</h2>
+        <p>Выберите вашу роль:</p>
+        <button onclick="showStep('screen-role', 'screen-login')">👨‍🎓 Я ученик</button>
+        <button class="btn-teacher" onclick="showStep('screen-role', 'screen-teacher-auth')">👩‍🏫 Я учитель (Войти / Создать предмет)</button>
+        <div class="qr-box">
+            <p style="font-size:14px; color:#555; margin-bottom:8px;">📱 Общий QR-код для входа:</p>
+            <img id="main-qr" alt="QR-код">
+            <div id="main-url" style="font-size:12px; color:#888; margin-top:5px; word-break:break-all;"></div>
+        </div>
+    </div>
+
+    <div id="screen-teacher-auth" class="hidden">
+        <h2>Кабинет учителя</h2>
+        <p><b>Войти в предмет:</b></p>
+        <select id="t-login-subject"></select>
+        <input type="password" id="t-login-pass" placeholder="Пароль (для «Тест»: 1111)">
+        <button onclick="doTeacherLogin()">Войти в панель ➔</button>
+        <hr style="margin:18px 0; border:0; border-top:1px solid #eee;">
+        <p><b>Создать новый предмет:</b></p>
+        <input type="text" id="t-reg-name" placeholder="Ваше ФИО">
+        <input type="text" id="t-reg-subj" placeholder="Название предмета">
+        <input type="password" id="t-reg-pass" placeholder="Придумайте пароль">
+        <button class="btn-reg" onclick="doTeacherRegister()">+ Зарегистрировать предмет</button>
+        <button class="btn-back" onclick="showStep('screen-teacher-auth', 'screen-role')">← На главную</button>
+    </div>
+
+    <div id="screen-login" class="hidden">
+        <h2>Вход для ученика</h2>
+        <select id="student-subject"></select>
+        <input type="text" id="full-name" placeholder="Фамилия и Имя">
+        <div class="row">
+            <select id="grade">
+                <option value="">Класс</option>
+                <option value="5">5</option><option value="6">6</option><option value="7">7</option>
+                <option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option>
+            </select>
+            <select id="letter">
+                <option value="">Буква</option>
+                <option value="А">А</option><option value="Б">Б</option><option value="В">В</option><option value="Г">Г</option>
+            </select>
+        </div>
+        <button onclick="startQuiz()">Начать викторину ➔</button>
+        <button class="btn-back" onclick="showStep('screen-login', 'screen-role')">← На главную</button>
+    </div>
+
+    <div id="screen-task" class="hidden">
+        <span class="badge" id="task-badge">Задание 1 из 1</span>
+        <h2 id="task-title">Задание</h2>
+        <p id="task-desc" style="white-space: pre-line;"></p>
+        <img id="task-sample-img" class="sample-pic hidden" alt="Образец">
+        <div id="task-body"></div>
+        <button id="btn-next-task" onclick="nextTask()">Дальше ➔</button>
+    </div>
+
+    <div id="screen-done" class="hidden">
+        <h2>🎉 Викторина пройдена!</h2>
+        <p id="final-info" style="font-size:16px; line-height:1.5;"></p>
+        <button class="btn-back" onclick="window.location.href='index.html'">← На главную</button>
+    </div>
+</div>
+
+<script>
+    const DEFAULT_TASKS = [
+        {
+            type: "ai_photo",
+            title: "Творческое задание с нейросетью",
+            desc: "Сгенерируйте картинку по теме урока в нейросети и загрузите результат:",
+            url: "https://shedevrum.ai",
+            sample_img: "",
+            max_score: 10
+        },
+        {
+            type: "choice",
+            title: "Вопрос с выбором ответа",
+            desc: "Сколько бит в 1 байте?",
+            opts: ["4", "8", "16", "32"],
+            ok: 1,
+            max_score: 5
+        },
+        {
+            type: "text",
+            title: "Вопрос со свободным ответом",
+            desc: "Переведите число 1010 из двоичной системы в десятичную:",
+            ans: "10",
+            max_score: 5
+        }
+    ];
+
+    function makeDefaultSubject(teacherName, pass) {
+        const byGrade = {};
+        ["5","6","7","8","9","10","11"].forEach(g => byGrade[g] = JSON.parse(JSON.stringify(DEFAULT_TASKS)));
+        return {
+            teacher_name: teacherName,
+            password: pass,
+            mode: "all",
+            tasks_all: JSON.parse(JSON.stringify(DEFAULT_TASKS)),
+            tasks_by_grade: byGrade
+        };
+    }
+
+    function getDB() {
+        let db = JSON.parse(localStorage.getItem('quest_db_v2') || 'null');
+        if (!db) {
+            db = {
+                teachers: { "Тест": makeDefaultSubject("ФИО", "1111") },
+                results: []
+            };
+            localStorage.setItem('quest_db_v2', JSON.stringify(db));
+        }
+        return db;
+    }
+
+    function saveDB(db) { localStorage.setItem('quest_db_v2', JSON.stringify(db)); }
+
+    const rootUrl = window.location.href.split('?')[0];
+    document.getElementById('main-url').innerText = rootUrl;
+    document.getElementById('main-qr').src = "https://qrserver.com" + encodeURIComponent(rootUrl);
+
+    function initSubjects() {
+        const db = getDB();
+        const sSelect = document.getElementById('student-subject');
+        const tSelect = document.getElementById('t-login-subject');
+        sSelect.innerHTML = ''; tSelect.innerHTML = '';
+        const preSubj = new URLSearchParams(window.location.search).get('subject');
+        Object.keys(db.teachers).forEach(subj => {
+            const tName = db.teachers[subj].teacher_name;
+            sSelect.innerHTML += `<option value="${subj}">${subj} (${tName})</option>`;
+            tSelect.innerHTML += `<option value="${subj}">${subj} (${tName})</option>`;
+        });
+        if (preSubj && db.teachers[preSubj]) { sSelect.value = preSubj; showStep('screen-role', 'screen-login'); }
+    }
+    initSubjects();
+
+    function showStep(h, s) { document.getElementById(h).classList.add('hidden'); document.getElementById(s).classList.remove('hidden'); }
+
+    function doTeacherLogin() {
+        const db = getDB();
+        const subject = document.getElementById('t-login-subject').value;
+        const password = document.getElementById('t-login-pass').value;
+        if (db.teachers[subject] && db.teachers[subject].password === password) {
+            localStorage.setItem('teacher_subject', subject);
+            localStorage.setItem('teacher_name', db.teachers[subject].teacher_name);
+            window.location.href = "admin.html";
+        } else alert("Неверный пароль!");
+    }
+
+    function doTeacherRegister() {
+        const db = getDB();
+        const teacher_name = document.getElementById('t-reg-name').value.trim();
+        const subject = document.getElementById('t-reg-subj').value.trim();
+        const password = document.getElementById('t-reg-pass').value.trim();
+        if (!teacher_name || !subject || !password) return alert("Заполните все поля!");
+        if (db.teachers[subject]) return alert("Такой предмет уже создан!");
+        db.teachers[subject] = makeDefaultSubject(teacher_name, password);
+        saveDB(db);
+        localStorage.setItem('teacher_subject', subject);
+        localStorage.setItem('teacher_name', teacher_name);
+        window.location.href = "admin.html";
+    }
+
+    let activeTasks = [];
+    let currentIdx = 0;
+    let studentAnswers = [];
+    let selectedChoice = null;
+    let selectedSubject = "";
+
+    function startQuiz() {
+        const name = document.getElementById('full-name').value.trim();
+        const grade = document.getElementById('grade').value;
+        const letter = document.getElementById('letter').value;
+        selectedSubject = document.getElementById('student-subject').value;
+        if (!name || !grade || !letter) return alert("Заполни ФИО, класс и букву!");
+
+                const db = getDB();
+        const subjObj = db.teachers[selectedSubject];
+        activeTasks = (subjObj.mode === "per_grade") ? (subjObj.tasks_by_grade[grade] || []) : (subjObj.tasks_all || []);
+        if (!activeTasks.length) return alert("Учитель ещё не добавил задания для этого класса!");
+
+        currentIdx = 0;
+        studentAnswers = [];
+        showStep('screen-login', 'screen-task');
+        renderCurrentTask();
+    }
+
+    function renderCurrentTask() {
+        const task = activeTasks[currentIdx];
+        selectedChoice = null;
+        document.getElementById('task-badge').innerText = `${selectedSubject} • Задание ${currentIdx + 1} из ${activeTasks.length}`;
+        document.getElementById('task-title').innerText = task.title || `Задание ${currentIdx + 1}`;
+        document.getElementById('task-desc').innerText = task.desc || "";
+
+        const sampleImg = document.getElementById('task-sample-img');
+        if (task.sample_img) { sampleImg.src = task.sample_img; sampleImg.classList.remove('hidden'); }
+        else sampleImg.classList.add('hidden');
+
+        const body = document.getElementById('task-body');
+        body.innerHTML = "";
+
+        if (task.type === "ai_photo") {
+            body.innerHTML = `
+                <a href="${task.url || 'https://shedevrum.ai'}" target="_blank" class="btn-ext">✨ Перейти на сайт генерации</a>
+                <input type="text" id="inp-text" placeholder="Ваш промпт или комментарий">
+                <input type="file" id="inp-file" accept="image/*">`;
+        } else if (task.type === "text") {
+            body.innerHTML = `<input type="text" id="inp-text" placeholder="Введите ваш ответ...">`;
+        } else if (task.type === "link") {
+            body.innerHTML = `
+                <a href="${task.url || '#'}" target="_blank" class="btn-ext">🔗 Открыть материал по заданию</a>
+                <input type="text" id="inp-text" placeholder="Ваш ответ после изучения материала...">`;
+        } else if (task.type === "choice") {
+            (task.opts || []).forEach((opt, i) => {
+                const b = document.createElement('button');
+                b.className = "quiz-opt";
+                b.innerText = opt;
+                b.onclick = () => {
+                    document.querySelectorAll('.quiz-opt').forEach(el => el.classList.remove('selected'));
+                    b.classList.add('selected');
+                    selectedChoice = i;
+                };
+                body.appendChild(b);
+            });
+        } else if (task.type === "multi") {
+            (task.subitems || []).forEach((sub, i) => {
+                body.innerHTML += `
+                    <div class="sub-box">
+                        <b>${i + 1}. ${sub.q}</b>
+                        <input type="text" id="sub-ans-${i}" placeholder="Ответ на пункт ${i + 1}...">
+                    </div>`;
+            });
+        }
+
+        const btn = document.getElementById('btn-next-task');
+        btn.innerText = (currentIdx === activeTasks.length - 1) ? "✅ Завершить и отправить" : "Дальше ➔";
+        btn.style.background = (currentIdx === activeTasks.length - 1) ? "#27ae60" : "#1a73e8";
+    }
+
+    function nextTask() {
+        const task = activeTasks[currentIdx];
+        const maxSc = parseInt(task.max_score) || 5;
+
+        const proceed = (ansObj) => {
+            studentAnswers.push(ansObj);
+            currentIdx++;
+            if (currentIdx < activeTasks.length) renderCurrentTask();
+            else finishAll();
+        };
+
+        if (task.type === "ai_photo") {
+            const txt = document.getElementById('inp-text').value.trim() || "Без текста";
+            const fileEl = document.getElementById('inp-file');
+            if (fileEl.files.length > 0) {
+                const reader = new FileReader();
+                reader.onload = e => proceed({ title: task.title, type: "ai_photo", answer: txt, image: e.target.result, score: 0, max_score: maxSc, manual: true });
+                reader.readAsDataURL(fileEl.files[0]);
+            } else {
+                proceed({ title: task.title, type: "ai_photo", answer: txt, image: "", score: 0, max_score: maxSc, manual: true });
+            }
+        } else if (task.type === "text" || task.type === "link") {
+            const txt = document.getElementById('inp-text').value.trim();
+            const ok = (task.ans || "").trim().toLowerCase();
+            const sc = (ok && txt.toLowerCase() === ok) ? maxSc : 0;
+            proceed({ title: task.title, type: task.type, answer: txt || "—", score: sc, max_score: maxSc, manual: !ok });
+        } else if (task.type === "choice") {
+            if (selectedChoice === null) return alert("Выберите один из вариантов ответа!");
+            const sc = (selectedChoice === parseInt(task.ok)) ? maxSc : 0;
+            proceed({ title: task.title, type: "choice", answer: task.opts[selectedChoice], score: sc, max_score: maxSc, manual: false });
+        } else if (task.type === "multi") {
+            const subs = task.subitems || [];
+            let rightCount = 0;
+            const userList = [];
+            subs.forEach((sub, i) => {
+                const val = document.getElementById(`sub-ans-${i}`).value.trim();
+                userList.push(`${i+1}) ${val || '—'}`);
+                if (sub.a && val.toLowerCase() === sub.a.trim().toLowerCase()) rightCount++;
+            });
+            const sc = subs.length ? Math.round((rightCount / subs.length) * maxSc) : 0;
+            proceed({ title: task.title, type: "multi", answer: userList.join("; "), score: sc, max_score: maxSc, manual: false });
+        }
+    }
+
+    function finishAll() {
+        const db = getDB();
+        const now = new Date();
+        const dt = now.toLocaleDateString('ru-RU') + ' ' + now.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+        const autoScore = studentAnswers.reduce((sum, a) => sum + (a.score || 0), 0);
+
+        db.results.push({
+            id: Date.now(),
+            subject: selectedSubject,
+            full_name: document.getElementById('full-name').value.trim(),
+            grade: parseInt(document.getElementById('grade').value),
+            letter: document.getElementById('letter').value,
+            submitted_at: dt,
+            answers: studentAnswers
+        });
+        saveDB(db);
+        showStep('screen-task', 'screen-done');
+        document.getElementById('final-info').innerHTML = `Предмет: <b>${selectedSubject}</b><br>Набрано авто-баллов: <b>${autoScore}</b><br><small style="color:#666;">Творческие задания проверит учитель.</small>`;
+    }
+</script>
+</body>
+</html>
