@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Школьная Платформа Викторин</title>
+    <script src="https://cloudflare.com"></script>
     <style>
         body { font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 20px; }
         .card { max-width: 540px; margin: 0 auto; background: white; padding: 24px; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
@@ -19,11 +20,14 @@
         .quiz-opt.selected { border-color: #1a73e8; background: #d2e3fc; font-weight: bold; }
         .row { display: flex; gap: 10px; }
         .hidden { display: none; }
-        .badge { background: #e8f0fe; color: #1a73e8; padding: 5px 12px; border-radius: 12px; font-size: 13px; font-weight: bold; display: inline-block; margin-bottom: 10px; }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+        .badge { background: #e8f0fe; color: #1a73e8; padding: 5px 12px; border-radius: 12px; font-size: 13px; font-weight: bold; }
+        .timer-badge { background: #fdecea; color: #d93025; padding: 5px 12px; border-radius: 12px; font-size: 14px; font-weight: bold; }
         .sample-pic { width: 100%; border-radius: 8px; border: 2px solid #8e44ad; margin: 8px 0; }
         .sub-box { background: #f8f9fa; border: 1px solid #e0e6ed; padding: 12px; border-radius: 8px; margin: 10px 0; }
         .qr-box { text-align: center; margin-top: 18px; padding-top: 15px; border-top: 1px solid #eee; }
-        .qr-box img { width: 180px; height: 180px; border: 1px solid #ddd; padding: 8px; border-radius: 10px; }
+        #main-qr { display: flex; justify-content: center; margin: 10px 0; }
+        #main-qr img, #main-qr canvas { border: 1px solid #ddd; padding: 8px; border-radius: 10px; }
     </style>
 </head>
 <body>
@@ -31,12 +35,15 @@
 <div class="card">
     <div id="screen-role">
         <h2>🎓 Школьная Платформа Викторин</h2>
-        <p>Выберите вашу роль:</p>
-        <button onclick="showStep('screen-role', 'screen-login')">👨‍🎓 Я ученик</button>
-        <button class="btn-teacher" onclick="showStep('screen-role', 'screen-teacher-auth')">👩‍🏫 Я учитель (Войти / Создать предмет)</button>
+        <p id="loading-msg" style="color:#666; font-size:14px;">⏳ Подключение к базе...</p>
+        <div id="role-btns" class="hidden">
+            <p>Выберите вашу роль:</p>
+            <button onclick="showStep('screen-role', 'screen-login')">👨‍🎓 Я ученик</button>
+            <button class="btn-teacher" onclick="showStep('screen-role', 'screen-teacher-auth')">👩‍🏫 Я учитель (Войти / Создать предмет)</button>
+        </div>
         <div class="qr-box">
             <p style="font-size:14px; color:#555; margin-bottom:8px;">📱 Общий QR-код для входа:</p>
-            <img id="main-qr" alt="QR-код">
+            <div id="main-qr"></div>
             <div id="main-url" style="font-size:12px; color:#888; margin-top:5px; word-break:break-all;"></div>
         </div>
     </div>
@@ -76,7 +83,10 @@
     </div>
 
     <div id="screen-task" class="hidden">
-        <span class="badge" id="task-badge">Задание 1 из 1</span>
+        <div class="top-bar">
+            <span class="badge" id="task-badge">Задание 1 из 1</span>
+            <span class="timer-badge hidden" id="timer-box">⏱ 00:00</span>
+        </div>
         <h2 id="task-title">Задание</h2>
         <p id="task-desc" style="white-space: pre-line;"></p>
         <img id="task-sample-img" class="sample-pic hidden" alt="Образец">
@@ -92,109 +102,100 @@
 </div>
 
 <script>
+    const DB_URL = "https://firebaseio.com";
+
     const DEFAULT_TASKS = [
-        {
-            type: "ai_photo",
-            title: "Творческое задание с нейросетью",
-            desc: "Сгенерируйте картинку по теме урока в нейросети и загрузите результат:",
-            url: "https://shedevrum.ai",
-            sample_img: "",
-            max_score: 10
-        },
-        {
-            type: "choice",
-            title: "Вопрос с выбором ответа",
-            desc: "Сколько бит в 1 байте?",
-            opts: ["4", "8", "16", "32"],
-            ok: 1,
-            max_score: 5
-        },
-        {
-            type: "text",
-            title: "Вопрос со свободным ответом",
-            desc: "Переведите число 1010 из двоичной системы в десятичную:",
-            ans: "10",
-            max_score: 5
-        }
+        { type: "ai_photo", title: "Творческое задание с нейросетью", desc: "Сгенерируйте картинку по теме урока в нейросети и загрузите результат:", url: "https://shedevrum.ai", sample_img: "", max_score: 10 },
+        { type: "choice", title: "Вопрос с выбором ответа", desc: "Сколько бит в 1 байте?", opts: ["4", "8", "16", "32"], ok: 1, max_score: 5 },
+        { type: "text", title: "Вопрос со свободным ответом", desc: "Переведите число 1010 из двоичной системы в десятичную:", ans: "10", max_score: 5 }
     ];
 
     function makeDefaultSubject(teacherName, pass) {
         const byGrade = {};
         ["5","6","7","8","9","10","11"].forEach(g => byGrade[g] = JSON.parse(JSON.stringify(DEFAULT_TASKS)));
-        return {
-            teacher_name: teacherName,
-            password: pass,
-            mode: "all",
-            tasks_all: JSON.parse(JSON.stringify(DEFAULT_TASKS)),
-            tasks_by_grade: byGrade
-        };
+        return { teacher_name: teacherName, password: pass, mode: "all", timer_minutes: 0, tasks_all: JSON.parse(JSON.stringify(DEFAULT_TASKS)), tasks_by_grade: byGrade };
     }
 
-    function getDB() {
-        let db = JSON.parse(localStorage.getItem('quest_db_v2') || 'null');
-        if (!db) {
-            db = {
-                teachers: { "Тест": makeDefaultSubject("ФИО", "1111") },
-                results: []
-            };
-            localStorage.setItem('quest_db_v2', JSON.stringify(db));
-        }
-        return db;
-    }
-
-    function saveDB(db) { localStorage.setItem('quest_db_v2', JSON.stringify(db)); }
-
+    let teachersData = {};
     const rootUrl = window.location.href.split('?')[0];
     document.getElementById('main-url').innerText = rootUrl;
-    document.getElementById('main-qr').src = "https://qrserver.com" + encodeURIComponent(rootUrl);
+    if (typeof QRCode !== 'undefined') {
+        new QRCode(document.getElementById('main-qr'), { text: rootUrl, width: 170, height: 170 });
+    }
+
+    async function loadInitialData() {
+        try {
+            const res = await fetch(DB_URL + "/teachers.json");
+            let data = await res.json();
+            if (!data || !data["Тест"]) {
+                data = data || {};
+                data["Тест"] = makeDefaultSubject("ФИО", "1111");
+                await fetch(DB_URL + "/teachers.json", { method: 'PUT', body: JSON.stringify(data) });
+            }
+            teachersData = data;
+            document.getElementById('loading-msg').classList.add('hidden');
+            document.getElementById('role-btns').classList.remove('hidden');
+            initSubjects();
+        } catch (e) {
+            document.getElementById('loading-msg').innerText = "⚠️ Ошибка связи с базой. Обновите страницу.";
+        }
+    }
+    loadInitialData();
 
     function initSubjects() {
-        const db = getDB();
         const sSelect = document.getElementById('student-subject');
         const tSelect = document.getElementById('t-login-subject');
         sSelect.innerHTML = ''; tSelect.innerHTML = '';
         const preSubj = new URLSearchParams(window.location.search).get('subject');
-        Object.keys(db.teachers).forEach(subj => {
-            const tName = db.teachers[subj].teacher_name;
+        Object.keys(teachersData).forEach(subj => {
+            const tName = teachersData[subj].teacher_name;
             sSelect.innerHTML += `<option value="${subj}">${subj} (${tName})</option>`;
             tSelect.innerHTML += `<option value="${subj}">${subj} (${tName})</option>`;
         });
-        if (preSubj && db.teachers[preSubj]) { sSelect.value = preSubj; showStep('screen-role', 'screen-login'); }
+        if (preSubj && teachersData[preSubj]) { sSelect.value = preSubj; showStep('screen-role', 'screen-login'); }
     }
-    initSubjects();
 
     function showStep(h, s) { document.getElementById(h).classList.add('hidden'); document.getElementById(s).classList.remove('hidden'); }
 
     function doTeacherLogin() {
-        const db = getDB();
         const subject = document.getElementById('t-login-subject').value;
         const password = document.getElementById('t-login-pass').value;
-        if (db.teachers[subject] && db.teachers[subject].password === password) {
+        if (teachersData[subject] && teachersData[subject].password === password) {
             localStorage.setItem('teacher_subject', subject);
-            localStorage.setItem('teacher_name', db.teachers[subject].teacher_name);
+            localStorage.setItem('teacher_name', teachersData[subject].teacher_name);
             window.location.href = "admin.html";
         } else alert("Неверный пароль!");
     }
 
-    function doTeacherRegister() {
-        const db = getDB();
+    async function doTeacherRegister() {
         const teacher_name = document.getElementById('t-reg-name').value.trim();
         const subject = document.getElementById('t-reg-subj').value.trim();
         const password = document.getElementById('t-reg-pass').value.trim();
         if (!teacher_name || !subject || !password) return alert("Заполните все поля!");
-        if (db.teachers[subject]) return alert("Такой предмет уже создан!");
-        db.teachers[subject] = makeDefaultSubject(teacher_name, password);
-        saveDB(db);
+        if (teachersData[subject]) return alert("Такой предмет уже создан!");
+        const newObj = makeDefaultSubject(teacher_name, password);
+        await fetch(DB_URL + "/teachers/" + encodeURIComponent(subject) + ".json", { method: 'PUT', body: JSON.stringify(newObj) });
         localStorage.setItem('teacher_subject', subject);
         localStorage.setItem('teacher_name', teacher_name);
         window.location.href = "admin.html";
     }
 
-    let activeTasks = [];
+    let activeTasks = new Array();
     let currentIdx = 0;
-    let studentAnswers = [];
+    let studentAnswers = new Array();
     let selectedChoice = null;
     let selectedSubject = "";
+    let quizActive = false;
+    let tabLeaves = 0;
+    let timerInterval = null;
+    let secondsLeft = 0;
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden && quizActive) {
+            tabLeaves++;
+            alert("⚠️ Внимание! Вы покинули вкладку викторины. Это зафиксировано для учителя.");
+        }
+    });
 
     function startQuiz() {
         const name = document.getElementById('full-name').value.trim();
@@ -203,15 +204,31 @@
         selectedSubject = document.getElementById('student-subject').value;
         if (!name || !grade || !letter) return alert("Заполни ФИО, класс и букву!");
 
-                const db = getDB();
-        const subjObj = db.teachers[selectedSubject];
-        activeTasks = (subjObj.mode === "per_grade") ? (subjObj.tasks_by_grade[grade] || []) : (subjObj.tasks_all || []);
+        const subjObj = teachersData[selectedSubject];
+        activeTasks = (subjObj.mode === "per_grade") ? (subjObj.tasks_by_grade[grade] || new Array()) : (subjObj.tasks_all || new Array());
         if (!activeTasks.length) return alert("Учитель ещё не добавил задания для этого класса!");
 
-        currentIdx = 0;
-        studentAnswers = [];
+        currentIdx = 0; studentAnswers = new Array(); tabLeaves = 0; quizActive = true;
         showStep('screen-login', 'screen-task');
+
+        const mins = parseInt(subjObj.timer_minutes) || 0;
+        if (mins > 0) {
+            secondsLeft = mins * 60;
+            document.getElementById('timer-box').classList.remove('hidden');
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                secondsLeft--;
+                updateTimerDisplay();
+                if (secondsLeft <= 0) { clearInterval(timerInterval); alert("⏰ Время вышло! Ответы отправляются."); finishAll(); }
+            }, 1000);
+        }
         renderCurrentTask();
+    }
+
+    function updateTimerDisplay() {
+        const m = Math.floor(secondsLeft / 60).toString().padStart(2, '0');
+        const s = (secondsLeft % 60).toString().padStart(2, '0');
+        document.getElementById('timer-box').innerText = `⏱ ${m}:${s}`;
     }
 
     function renderCurrentTask() {
@@ -229,35 +246,21 @@
         body.innerHTML = "";
 
         if (task.type === "ai_photo") {
-            body.innerHTML = `
-                <a href="${task.url || 'https://shedevrum.ai'}" target="_blank" class="btn-ext">✨ Перейти на сайт генерации</a>
-                <input type="text" id="inp-text" placeholder="Ваш промпт или комментарий">
-                <input type="file" id="inp-file" accept="image/*">`;
+            body.innerHTML = `<a href="${task.url || 'https://shedevrum.ai'}" target="_blank" class="btn-ext">✨ Перейти на сайт генерации</a><input type="text" id="inp-text" placeholder="Ваш промпт или комментарий"><input type="file" id="inp-file" accept="image/*">`;
         } else if (task.type === "text") {
             body.innerHTML = `<input type="text" id="inp-text" placeholder="Введите ваш ответ...">`;
         } else if (task.type === "link") {
-            body.innerHTML = `
-                <a href="${task.url || '#'}" target="_blank" class="btn-ext">🔗 Открыть материал по заданию</a>
-                <input type="text" id="inp-text" placeholder="Ваш ответ после изучения материала...">`;
+            body.innerHTML = `<a href="${task.url || '#'}" target="_blank" class="btn-ext">🔗 Открыть материал по заданию</a><input type="text" id="inp-text" placeholder="Ваш ответ после изучения материала...">`;
         } else if (task.type === "choice") {
-            (task.opts || []).forEach((opt, i) => {
+            (task.opts || new Array()).forEach((opt, i) => {
                 const b = document.createElement('button');
-                b.className = "quiz-opt";
-                b.innerText = opt;
-                b.onclick = () => {
-                    document.querySelectorAll('.quiz-opt').forEach(el => el.classList.remove('selected'));
-                    b.classList.add('selected');
-                    selectedChoice = i;
-                };
+                b.className = "quiz-opt"; b.innerText = opt;
+                b.onclick = () => { document.querySelectorAll('.quiz-opt').forEach(el => el.classList.remove('selected')); b.classList.add('selected'); selectedChoice = i; };
                 body.appendChild(b);
             });
         } else if (task.type === "multi") {
-            (task.subitems || []).forEach((sub, i) => {
-                body.innerHTML += `
-                    <div class="sub-box">
-                        <b>${i + 1}. ${sub.q}</b>
-                        <input type="text" id="sub-ans-${i}" placeholder="Ответ на пункт ${i + 1}...">
-                    </div>`;
+            (task.subitems || new Array()).forEach((sub, i) => {
+                body.innerHTML += `<div class="sub-box"><b>${i + 1}. ${sub.q}</b><input type="text" id="sub-ans-${i}" placeholder="Ответ на пункт ${i + 1}..."></div>`;
             });
         }
 
@@ -269,7 +272,6 @@
     function nextTask() {
         const task = activeTasks[currentIdx];
         const maxSc = parseInt(task.max_score) || 5;
-
         const proceed = (ansObj) => {
             studentAnswers.push(ansObj);
             currentIdx++;
@@ -282,53 +284,66 @@
             const fileEl = document.getElementById('inp-file');
             if (fileEl.files.length > 0) {
                 const reader = new FileReader();
-                reader.onload = e => proceed({ title: task.title, type: "ai_photo", answer: txt, image: e.target.result, score: 0, max_score: maxSc, manual: true });
+                reader.onload = e => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const scale = Math.min(1, 700 / img.width);
+                        canvas.width = img.width * scale; canvas.height = img.height * scale;
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        proceed({ title: task.title, type: "ai_photo", answer: txt, image: canvas.toDataURL('image/jpeg', 0.7), score: 0, max_score: maxSc });
+                    };
+                    img.src = e.target.result;
+                };
                 reader.readAsDataURL(fileEl.files[0]);
-            } else {
-                proceed({ title: task.title, type: "ai_photo", answer: txt, image: "", score: 0, max_score: maxSc, manual: true });
-            }
+            } else proceed({ title: task.title, type: "ai_photo", answer: txt, image: "", score: 0, max_score: maxSc });
         } else if (task.type === "text" || task.type === "link") {
             const txt = document.getElementById('inp-text').value.trim();
             const ok = (task.ans || "").trim().toLowerCase();
             const sc = (ok && txt.toLowerCase() === ok) ? maxSc : 0;
-            proceed({ title: task.title, type: task.type, answer: txt || "—", score: sc, max_score: maxSc, manual: !ok });
+            proceed({ title: task.title, type: task.type, answer: txt || "—", score: sc, max_score: maxSc });
         } else if (task.type === "choice") {
             if (selectedChoice === null) return alert("Выберите один из вариантов ответа!");
             const sc = (selectedChoice === parseInt(task.ok)) ? maxSc : 0;
-            proceed({ title: task.title, type: "choice", answer: task.opts[selectedChoice], score: sc, max_score: maxSc, manual: false });
+            proceed({ title: task.title, type: "choice", answer: task.opts[selectedChoice], score: sc, max_score: maxSc });
         } else if (task.type === "multi") {
-            const subs = task.subitems || [];
-            let rightCount = 0;
-            const userList = [];
+            const subs = task.subitems || new Array();
+            let rightCount = 0; const userList = new Array();
             subs.forEach((sub, i) => {
                 const val = document.getElementById(`sub-ans-${i}`).value.trim();
                 userList.push(`${i+1}) ${val || '—'}`);
                 if (sub.a && val.toLowerCase() === sub.a.trim().toLowerCase()) rightCount++;
             });
             const sc = subs.length ? Math.round((rightCount / subs.length) * maxSc) : 0;
-            proceed({ title: task.title, type: "multi", answer: userList.join("; "), score: sc, max_score: maxSc, manual: false });
+            proceed({ title: task.title, type: "multi", answer: userList.join("; "), score: sc, max_score: maxSc });
         }
     }
- 
-    function finishAll() {
-        const db = getDB();
+
+    async function finishAll() {
+        quizActive = false;
+        if (timerInterval) clearInterval(timerInterval);
+        const btn = document.getElementById('btn-next-task');
+        btn.disabled = true; btn.innerText = "⏳ Отправка учителю...";
+
         const now = new Date();
         const dt = now.toLocaleDateString('ru-RU') + ' ' + now.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
         const autoScore = studentAnswers.reduce((sum, a) => sum + (a.score || 0), 0);
 
-        db.results.push({
-            id: Date.now(),
+        const record = {
             subject: selectedSubject,
             full_name: document.getElementById('full-name').value.trim(),
             grade: parseInt(document.getElementById('grade').value),
             letter: document.getElementById('letter').value,
             submitted_at: dt,
+            tab_leaves: tabLeaves,
             answers: studentAnswers
-        });
-        saveDB(db);
+        };
+
+        await fetch(DB_URL + "/results.json", { method: 'POST', body: JSON.stringify(record) });
         showStep('screen-task', 'screen-done');
-        document.getElementById('final-info').innerHTML = `Предмет: <b>${selectedSubject}</b><br>Набрано авто-баллов: <b>${autoScore}</b><br><small style="color:#666;">Творческие задания проверит учитель.</small>`;
+        document.getElementById('final-info').innerHTML = `Предмет: <b>${selectedSubject}</b><br>Набрано авто-баллов: <b>${autoScore}</b><br>Ответы успешно отправлены учителю!`;
     }
 </script>
 </body>
 </html>
+
