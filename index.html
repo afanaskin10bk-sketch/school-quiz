@@ -139,6 +139,7 @@
             document.getElementById('loading-msg').classList.add('hidden');
             document.getElementById('role-btns').classList.remove('hidden');
             initSubjects();
+            restoreProgress();
         } catch (e) {
             document.getElementById('loading-msg').innerText = "⚠️ Ошибка связи с базой. Обновите страницу.";
         }
@@ -200,6 +201,50 @@
         }
     });
 
+    function saveProgress() {
+        sessionStorage.setItem('quiz_progress', JSON.stringify({
+            selectedSubject,
+            fullName: document.getElementById('full-name').value.trim(),
+            grade: document.getElementById('grade').value,
+            letter: document.getElementById('letter').value,
+            currentIdx,
+            studentAnswers,
+            tabLeaves,
+            endTime: secondsLeft > 0 ? (Date.now() + secondsLeft * 1000) : 0
+        }));
+    }
+
+    function restoreProgress() {
+        const saved = JSON.parse(sessionStorage.getItem('quiz_progress') || 'null');
+        if (!saved || !teachersData[saved.selectedSubject]) return;
+        selectedSubject = saved.selectedSubject;
+        document.getElementById('full-name').value = saved.fullName;
+        document.getElementById('grade').value = saved.grade;
+        document.getElementById('letter').value = saved.letter;
+
+        const subjObj = teachersData[selectedSubject];
+        activeTasks = (subjObj.mode === "per_grade") ? (subjObj.tasks_by_grade[saved.grade] || new Array()) : (subjObj.tasks_all || new Array());
+        if (!activeTasks.length) return;
+
+        currentIdx = saved.currentIdx || 0;
+        studentAnswers = saved.studentAnswers || new Array();
+        tabLeaves = saved.tabLeaves || 0;
+        quizActive = true;
+
+        showStep('screen-role', 'screen-task');
+        if (saved.endTime > 0) {
+            secondsLeft = Math.max(1, Math.round((saved.endTime - Date.now()) / 1000));
+            document.getElementById('timer-box').classList.remove('hidden');
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                secondsLeft--;
+                updateTimerDisplay();
+                if (secondsLeft <= 0) { clearInterval(timerInterval); alert("⏰ Время вышло! Ответы отправляются."); finishAll(); }
+            }, 1000);
+        }
+        renderCurrentTask();
+    }
+
     function startQuiz() {
         const name = document.getElementById('full-name').value.trim();
         const grade = document.getElementById('grade').value;
@@ -225,6 +270,7 @@
                 if (secondsLeft <= 0) { clearInterval(timerInterval); alert("⏰ Время вышло! Ответы отправляются."); finishAll(); }
             }, 1000);
         }
+        saveProgress();
         renderCurrentTask();
     }
 
@@ -278,6 +324,7 @@
         const proceed = (ansObj) => {
             studentAnswers.push(ansObj);
             currentIdx++;
+            saveProgress();
             if (currentIdx < activeTasks.length) renderCurrentTask();
             else finishAll();
         };
@@ -324,6 +371,7 @@
 
     async function finishAll() {
         quizActive = false;
+        sessionStorage.removeItem('quiz_progress');
         if (timerInterval) clearInterval(timerInterval);
         const btn = document.getElementById('btn-next-task');
         btn.disabled = true; btn.innerText = "⏳ Отправка учителю...";
@@ -341,7 +389,6 @@
             tab_leaves: tabLeaves,
             answers: studentAnswers
         };
-
         await fetch(DB_URL + "/results.json", { method: 'POST', body: JSON.stringify(record) });
         showStep('screen-task', 'screen-done');
         document.getElementById('final-info').innerHTML = `Предмет: <b>${selectedSubject}</b><br>Набрано авто-баллов: <b>${autoScore}</b><br>Ответы успешно отправлены учителю!`;
@@ -349,3 +396,5 @@
 </script>
 </body>
 </html>
+
+
